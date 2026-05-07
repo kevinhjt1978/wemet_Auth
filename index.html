@@ -65,19 +65,19 @@
       }
 
       async function establishSessionFromUrl() {
-        var q = new URLSearchParams(window.location.search);
-        var code = q.get('code');
-        if (code) {
-          var ex = await client.auth.exchangeCodeForSession(code);
-          if (ex.error) throw ex.error;
-          return;
-        }
         var hp = hashParams();
         var at = hp.get('access_token');
         var rt = hp.get('refresh_token');
         if (at && rt) {
           var sr = await client.auth.setSession({ access_token: at, refresh_token: rt });
           if (sr.error) throw sr.error;
+          return;
+        }
+        var q = new URLSearchParams(window.location.search);
+        var code = q.get('code');
+        if (code) {
+          var ex = await client.auth.exchangeCodeForSession(code);
+          if (ex.error) throw ex.error;
         }
       }
 
@@ -88,10 +88,13 @@
         try {
           await establishSessionFromUrl();
         } catch (err) {
+          var detail = err && err.message ? err.message : String(err);
+          var hint =
+            detail.indexOf('code verifier') !== -1
+              ? '该链接来自旧版 App（PKCE）。请安装<strong>已改为 Implicit 鉴权流</strong>的新 APK 后，再在 App 里点一次「忘记密码」，使用<strong>新邮件</strong>打开本页。'
+              : '请确认 Redirect URLs 含本页完整地址；或安装新版 App 后重新发送重置邮件。';
           msg.innerHTML =
-            '处理链接失败：<strong>' +
-            (err && err.message ? err.message : String(err)) +
-            '</strong><br /><span class="hint">若提示 invalid / code，请确认 Redirect URLs 包含当前完整页面地址（含 GitHub 仓库路径），并重新从邮件打开<strong>最新</strong>重置链接。</span>';
+            '处理链接失败：<strong>' + detail + '</strong><br /><span class="hint">' + hint + '</span>';
           return;
         }
 
@@ -147,4 +150,3 @@
   </script>
 </body>
 </html>
-
