@@ -7,47 +7,144 @@
   <style>
     body { font-family: system-ui, sans-serif; max-width: 36rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
     code { background: #f0f0f0; padding: 0.1em 0.35em; border-radius: 4px; }
+    label { display: block; margin-top: 0.75rem; font-weight: 600; }
+    input[type="password"] { width: 100%; max-width: 22rem; padding: 0.5rem; margin-top: 0.25rem; box-sizing: border-box; }
+    button { margin-top: 1rem; padding: 0.5rem 1rem; cursor: pointer; }
+    #pw-form { display: none; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #ddd; }
+    .hint { color: #555; font-size: 0.9rem; margin-top: 0.5rem; }
   </style>
 </head>
 <body>
   <h1>正在处理验证…</h1>
   <p id="msg">请稍候。</p>
 
+  <div id="pw-form">
+    <p class="hint">检测到密码重置链接：请在此设置<strong>新密码</strong>（完成后再回 App 登录）。</p>
+    <label for="pw1">新密码（至少 6 位）</label>
+    <input id="pw1" type="password" autocomplete="new-password" minlength="6" />
+    <label for="pw2">再输入一次</label>
+    <input id="pw2" type="password" autocomplete="new-password" minlength="6" />
+    <button type="button" id="btn-save">保存新密码</button>
+    <p id="pw-msg" class="hint"></p>
+  </div>
+
   <!--
-    部署说明（任选 Vercel / Netlify / GitHub Pages）：
-    1. 把下面两处 REPLACE_ME 换成你的 Supabase 项目 URL 与 anon key（anon 可公开放在网页里）。
-    2. 部署后你会得到 https://xxxx.vercel.app 这类地址。
-    3. 在 Supabase → Authentication → URL Configuration：
-       - Site URL 填：https://xxxx.vercel.app
-       - Redirect URLs 增加：https://xxxx.vercel.app 与 https://xxxx.vercel.app/**
-    4. 再试「忘记密码」邮件里的链接。
+    部署说明：填好下方 URL / Key；GitHub Pages 若仓库为 project site，Site URL 须带仓库路径，例如
+    https://用户.github.io/仓库名/ （与浏览器地址栏完全一致）。
   -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
     (function () {
       var SUPABASE_URL = 'https://mrhrkhzfemsiwwuagebm.supabase.co';
       var SUPABASE_ANON_KEY = 'sb_publishable_cP3sORX7CKFfi4XwGV7aFw_1mdZEr8-';
+
       var msg = document.getElementById('msg');
+      var pwForm = document.getElementById('pw-form');
+      var pwMsg = document.getElementById('pw-msg');
 
       if (!SUPABASE_URL || SUPABASE_URL.indexOf('REPLACE_ME') !== -1) {
         msg.textContent = '请编辑本页面的 SUPABASE_URL / SUPABASE_ANON_KEY 后再部署。';
         return;
       }
 
-      var client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-
-      client.auth.getSession().then(function (res) {
-        var session = res.data && res.data.session;
-        if (session) {
-          msg.innerHTML = '已完成邮箱验证或密码重置，请返回 WeMet App 使用新密码登录。<br />可关闭本页。';
-        } else {
-          msg.innerHTML =
-            '未检测到会话。若你是从邮件链接打开，请确认 Supabase 里 <strong>Site URL</strong> 与当前站点地址一致，且 <strong>Redirect URLs</strong> 已包含本页地址（可加通配 <code>/**</code>）。';
-        }
-      }).catch(function (err) {
-        msg.textContent = '出错：' + (err && err.message ? err.message : String(err));
+      var client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: {
+          detectSessionInUrl: true,
+        },
       });
+
+      function hashParams() {
+        var h = window.location.hash;
+        if (!h || h.length < 2) return new URLSearchParams();
+        return new URLSearchParams(h.replace(/^#/, ''));
+      }
+
+      function showRecoveryForm(reason) {
+        pwForm.style.display = 'block';
+        msg.textContent = reason || '请设置新密码：';
+      }
+
+      async function establishSessionFromUrl() {
+        var q = new URLSearchParams(window.location.search);
+        var code = q.get('code');
+        if (code) {
+          var ex = await client.auth.exchangeCodeForSession(code);
+          if (ex.error) throw ex.error;
+          return;
+        }
+        var hp = hashParams();
+        var at = hp.get('access_token');
+        var rt = hp.get('refresh_token');
+        if (at && rt) {
+          var sr = await client.auth.setSession({ access_token: at, refresh_token: rt });
+          if (sr.error) throw sr.error;
+        }
+      }
+
+      async function run() {
+        var q0 = new URLSearchParams(window.location.search);
+        var typeEarly = hashParams().get('type') || q0.get('type');
+
+        try {
+          await establishSessionFromUrl();
+        } catch (err) {
+          msg.innerHTML =
+            '处理链接失败：<strong>' +
+            (err && err.message ? err.message : String(err)) +
+            '</strong><br /><span class="hint">若提示 invalid / code，请确认 Redirect URLs 包含当前完整页面地址（含 GitHub 仓库路径），并重新从邮件打开<strong>最新</strong>重置链接。</span>';
+          return;
+        }
+
+        var isRecoveryUrl = typeEarly === 'recovery';
+
+        var sub = client.auth.onAuthStateChange(function (event, session) {
+          if (event === 'PASSWORD_RECOVERY' || (session && isRecoveryUrl)) {
+            showRecoveryForm('已验证身份，请设置新密码：');
+          }
+        });
+
+        var res = await client.auth.getSession();
+        var session = res.data && res.data.session;
+
+        if (!session) {
+          msg.innerHTML =
+            '未检测到会话。请检查：<br />① Supabase 的 <strong>Site URL</strong> 是否与<strong>本页完整地址</strong>一致（GitHub Pages 常需带 <code>/仓库名/</code>）；<br />② <strong>Redirect URLs</strong> 已包含本页及 <code>/**</code>；<br />③ 使用邮件里<strong>最新</strong>的链接（旧链接只能点一次）。';
+          sub.data.subscription.unsubscribe();
+          return;
+        }
+
+        if (isRecoveryUrl) {
+          showRecoveryForm('已验证身份，请设置新密码：');
+        } else {
+          msg.innerHTML = '邮箱验证已完成，请返回 WeMet App 登录。<br />可关闭本页。';
+        }
+
+        document.getElementById('btn-save').onclick = async function () {
+          var p1 = document.getElementById('pw1').value;
+          var p2 = document.getElementById('pw2').value;
+          pwMsg.textContent = '';
+          if (p1.length < 6) {
+            pwMsg.textContent = '密码至少 6 位。';
+            return;
+          }
+          if (p1 !== p2) {
+            pwMsg.textContent = '两次输入不一致。';
+            return;
+          }
+          var up = await client.auth.updateUser({ password: p1 });
+          if (up.error) {
+            pwMsg.textContent = up.error.message || String(up.error);
+            return;
+          }
+          pwForm.style.display = 'none';
+          msg.innerHTML = '新密码已保存，请返回 App 用新密码登录。';
+          sub.data.subscription.unsubscribe();
+        };
+      }
+
+      run();
     })();
   </script>
 </body>
 </html>
+
