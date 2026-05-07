@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WeMet 邮箱验证 / 重置密码</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 36rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    code { background: #f0f0f0; padding: 0.1em 0.35em; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>正在处理验证…</h1>
+  <p id="msg">请稍候。</p>
+
+  <!--
+    部署说明（任选 Vercel / Netlify / GitHub Pages）：
+    1. 把下面两处 REPLACE_ME 换成你的 Supabase 项目 URL 与 anon key（anon 可公开放在网页里）。
+    2. 部署后你会得到 https://xxxx.vercel.app 这类地址。
+    3. 在 Supabase → Authentication → URL Configuration：
+       - Site URL 填：https://xxxx.vercel.app
+       - Redirect URLs 增加：https://xxxx.vercel.app 与 https://xxxx.vercel.app/**
+    4. 再试「忘记密码」邮件里的链接。
+  -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    (function () {
+      var SUPABASE_URL = 'https://mrhrkhzfemsiwwuagebm.supabase.co';
+      var SUPABASE_ANON_KEY = 'sb_publishable_cP3sORX7CKFfi4XwGV7aFw_1mdZEr8-';
+      var msg = document.getElementById('msg');
+
+      if (!SUPABASE_URL || SUPABASE_URL.indexOf('REPLACE_ME') !== -1) {
+        msg.textContent = '请编辑本页面的 SUPABASE_URL / SUPABASE_ANON_KEY 后再部署。';
+        return;
+      }
+
+      var client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+      client.auth.getSession().then(function (res) {
+        var session = res.data && res.data.session;
+        if (session) {
+          msg.innerHTML = '已完成邮箱验证或密码重置，请返回 WeMet App 使用新密码登录。<br />可关闭本页。';
+        } else {
+          msg.innerHTML =
+            '未检测到会话。若你是从邮件链接打开，请确认 Supabase 里 <strong>Site URL</strong> 与当前站点地址一致，且 <strong>Redirect URLs</strong> 已包含本页地址（可加通配 <code>/**</code>）。';
+        }
+      }).catch(function (err) {
+        msg.textContent = '出错：' + (err && err.message ? err.message : String(err));
+      });
+    })();
+  </script>
+</body>
+</html>
